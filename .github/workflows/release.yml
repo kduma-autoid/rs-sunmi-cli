@@ -226,11 +226,3 @@ jobs:
           body_path: notes.md
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           files: dist/*
-      - name: Move major version tag
-        if: needs.prepare.outputs.prerelease != 'true'
-        run: |
-          major="v${VERSION%%.*}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -fa "$major" -m "$major → ${TAG}" "${TAG}^{commit}"
-          git push -f origin "refs/tags/${major}"

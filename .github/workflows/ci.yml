@@ -44,7 +44,7 @@ jobs:
       - run: cargo check --workspace --locked
 
   actions:
-    name: Lint workflows and actions
+    name: Lint workflows and scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -55,23 +55,14 @@ jobs:
       - name: shellcheck scripts
         run: shellcheck scripts/*.sh
 
-  actions-smoke:
-    name: Smoke-test composite actions
+  smoke:
+    name: Smoke-test the release binary
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked
-      - name: setup (local binary)
-        id: setup
-        uses: ./setup
-        with:
-          binary-path: target/release/sunmi
-      - name: Check installed binary
-        run: |
-          test "${{ steps.setup.outputs.path }}" != ""
-          sunmi --version
       - name: Prepare example project
         run: |
           mkdir -p example/store example/app/build/outputs/apk/release
@@ -79,5 +70,7 @@ jobs:
           for f in icon v1 v2 v3; do printf 'PNG' > "example/store/$f.png"; done
           printf 'APK' > example/app/build/outputs/apk/release/app-release.apk
           echo "Bug fixes and improvements." > example/CHANGELOG-latest.md
-      - name: Validate manifest via the CLI
-        run: sunmi appstore validate --manifest example/sunmi.toml
+      - name: Run the CLI
+        run: |
+          target/release/sunmi --version
+          target/release/sunmi appstore validate --manifest example/sunmi.toml

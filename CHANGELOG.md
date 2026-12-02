@@ -12,5 +12,4 @@ All notable changes to this project are documented here. The format follows
   audit status/wait.
 - `sunmi appstore publish` (create-or-upgrade from `sunmi.toml`), `sync-listing`,
   `validate`, `init`.
-- Composite GitHub Actions: `setup`, `publish`, `sync-listing`, `audit`.
 - Release workflow publishing binaries to the Serverless Registry as a generic package.

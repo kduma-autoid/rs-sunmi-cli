@@ -5,14 +5,14 @@ It publishes Android apps to the **Sunmi App Store** and manages them from your 
 
 - Covers the whole App Store OpenAPI. It wraps the categories, terminals and languages lists, APK and image uploads, app create/show/update/remove, version upgrade/list/deploy, and audit status/wait.
 - `publish` reads a declarative `sunmi.toml`. It creates the app if it does not exist yet, otherwise it uploads the APK as a new version. It can wait for the audit result.
-- Ships GitHub Actions to install the tool, publish, sync the listing and wait for audits.
+- GitHub Actions to install the tool, publish, sync the listing and wait for audits live in [kduma-autoid/sunmi-cli-action](https://github.com/kduma-autoid/sunmi-cli-action).
 - Ships as single static binaries for Linux, macOS and Windows.
 
 The repository also contains two reusable crates: [`sunmi-openapi`](crates/sunmi-openapi) (signed HTTP client) and [`sunmi-appstore`](crates/sunmi-appstore) (typed App Store API).
 
 ## Installation
 
-**GitHub Actions**: use [`setup`](#github-actions).
+**GitHub Actions**: use [`kduma-autoid/sunmi-cli-action`](https://github.com/kduma-autoid/sunmi-cli-action).
 
 **Serverless Registry**:
 
@@ -118,67 +118,17 @@ Exit codes: `0` success, `1` error, `2` audit rejected, `3` timed out waiting fo
 
 ## GitHub Actions
 
-| Action | Purpose |
-|---|---|
-| `kduma-autoid/rs-sunmi-cli/setup@v0` | install `sunmi`, optionally export credentials |
-| `kduma-autoid/rs-sunmi-cli/publish@v0` | `sunmi appstore publish` with outputs and a job summary |
-| `kduma-autoid/rs-sunmi-cli/sync-listing@v0` | `sunmi appstore sync-listing` |
-| `kduma-autoid/rs-sunmi-cli/audit@v0` | `audit status` / `audit wait` |
-
-While the project is 0.x, `@v0` follows the newest 0.x release and minor releases may contain breaking changes. Pin an exact tag (e.g. `@v0.1.0`) for stability.
-
-`publish`, `sync-listing` and `audit` install the CLI themselves when it is not on `PATH`.
-By default they download it from GitHub releases. Set `registry` (plus `registry-token` or `registry-oidc: true`) to download from the Serverless Registry instead.
+The actions live in a separate repository, versioned independently:
+[kduma-autoid/sunmi-cli-action](https://github.com/kduma-autoid/sunmi-cli-action).
 
 ```yaml
-name: Sunmi App Store
-on:
-  push:
-    tags: ['v*']
-
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with: { distribution: temurin, java-version: 17 }
-      - run: ./gradlew assembleRelease
-
-      - id: sunmi
-        uses: kduma-autoid/rs-sunmi-cli/publish@v0
+      - uses: kduma-autoid/sunmi-cli-action/publish@v1
         with:
           app-id: ${{ secrets.SUNMI_APP_ID }}
           app-key: ${{ secrets.SUNMI_APP_KEY }}
           apk: app/build/outputs/apk/release/app-release.apk
           update-content-file: CHANGELOG-latest.md
           wait: true
-          wait-timeout: 4h
-
-      - run: echo "Published ${{ steps.sunmi.outputs.version-name }} (${{ steps.sunmi.outputs.audit-status }})"
-```
-
-Publish outputs:
-
-- `action`
-- `package-name`
-- `version-code`
-- `version-name`
-- `apk-uuid`
-- `audit-status`
-- `result` (the full JSON)
-
-To install from the Serverless Registry and run custom commands:
-
-```yaml
-      - uses: kduma-autoid/rs-sunmi-cli/setup@v0
-        with:
-          version: ^0.1
-          registry: ${{ vars.REGISTRY_URL }}
-          registry-token: ${{ secrets.REGISTRY_TOKEN }}
-          app-id: ${{ secrets.SUNMI_APP_ID }}
-          app-key: ${{ secrets.SUNMI_APP_KEY }}
-      - run: sunmi appstore version list com.example.app --history
 ```
 
 ## Development
@@ -201,7 +151,7 @@ Run the **Release** workflow (Actions → Release → Run workflow) and pick `pa
    - `x86_64`/`aarch64-apple-darwin`
    - `x86_64-pc-windows-msvc`
 3. Publishes the binaries to the Serverless Registry as the generic package `tools/sunmi-cli`. Each archive gets the labels `os`, `arch`, `target` and `format`.
-4. Creates a GitHub release with the archives and checksums. It also moves the major tag (`v0` while the project is 0.x) used by the actions.
+4. Creates a GitHub release with the archives and checksums. The actions in `sunmi-cli-action` download the CLI from these releases.
 
 Repository configuration:
 
