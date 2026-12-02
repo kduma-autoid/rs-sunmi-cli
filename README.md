@@ -14,10 +14,11 @@ The repository also contains two reusable crates: [`sunmi-openapi`](crates/sunmi
 
 **GitHub Actions**: use [`kduma-autoid/sunmi-cli-action`](https://github.com/kduma-autoid/sunmi-cli-action).
 
-**Serverless Registry**:
+**Serverless Registry**: a public package needs no login, only the registry URL. For a private package, also set `REGISTRY_TOKEN`.
 
 ```bash
-sreg generic get tools/sunmi-cli latest --label os=macos --label arch=arm64 --sole --out sunmi.tar.gz
+REGISTRY_URL=https://packages.example.com \
+  sreg generic get tools/sunmi-cli latest --label os=macos --label arch=arm64 --sole --out sunmi.tar.gz
 ```
 
 **GitHub releases**: download the archive for your platform from [Releases](https://github.com/kduma-autoid/rs-sunmi-cli/releases).
