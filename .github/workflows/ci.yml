@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+        if: runner.os == 'Linux'
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --locked
+
+  actions:
+    name: Lint workflows and actions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: actionlint
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          ./actionlint -color
+      - name: shellcheck scripts
+        run: shellcheck scripts/*.sh
+
+  actions-smoke:
+    name: Smoke-test composite actions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: setup (local binary)
+        id: setup
+        uses: ./setup
+        with:
+          binary-path: target/release/sunmi
+      - name: Check installed binary
+        run: |
+          test "${{ steps.setup.outputs.path }}" != ""
+          sunmi --version
+      - name: Prepare example project
+        run: |
+          mkdir -p example/store example/app/build/outputs/apk/release
+          cp examples/sunmi.toml example/sunmi.toml
+          for f in icon v1 v2 v3; do printf 'PNG' > "example/store/$f.png"; done
+          printf 'APK' > example/app/build/outputs/apk/release/app-release.apk
+          echo "Bug fixes and improvements." > example/CHANGELOG-latest.md
+      - name: Validate manifest via the CLI
+        run: sunmi appstore validate --manifest example/sunmi.toml

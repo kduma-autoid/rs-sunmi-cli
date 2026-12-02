@@ -1,0 +1,346 @@
+//! End-to-end tests of the `sunmi` binary against a mocked Sunmi API.
+
+use std::path::Path;
+
+use assert_cmd::Command;
+use predicates::prelude::*;
+use serde_json::{json, Value};
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const P: &str = "/v2/appstore/appstore/app/";
+
+fn ok(data: Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({"code": 1, "msg": "", "data": data}))
+}
+
+async fn mock(server: &MockServer, p: &str, resp: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path(p))
+        .respond_with(resp)
+        .mount(server)
+        .await;
+}
+
+fn write_project(dir: &Path) {
+    std::fs::create_dir_all(dir.join("store")).unwrap();
+    for f in ["icon.png", "v1.png"] {
+        std::fs::write(dir.join("store").join(f), b"PNG").unwrap();
+    }
+    std::fs::write(dir.join("app.apk"), b"APK").unwrap();
+    std::fs::write(
+        dir.join("sunmi.toml"),
+        r#"
+package_name = "com.example.app"
+category = "Tools"
+terminals = ["t2"]
+area = ["mainland", 3]
+[listing]
+name = "Example"
+introduction = "A long enough introduction."
+icon = "store/icon.png"
+screenshots_vertical = ["store/v1.png"]
+[listing.translations.en_US]
+name = "Example"
+[release]
+apk = "app.apk"
+update_content = "Bug fixes"
+"#,
+    )
+    .unwrap();
+}
+
+async fn sunmi(server: &MockServer, dir: &Path, args: &[&str]) -> assert_cmd::assert::Assert {
+    let uri = server.uri();
+    let dir = dir.to_path_buf();
+    let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    tokio::task::spawn_blocking(move || {
+        Command::cargo_bin("sunmi")
+            .unwrap()
+            .current_dir(&dir)
+            .env_remove("SUNMI_PROFILE")
+            .env_remove("SUNMI_POND")
+            .env_remove("SUNMI_MANIFEST")
+            .env("SUNMI_APP_ID", "id")
+            .env("SUNMI_APP_KEY", "key")
+            .env("SUNMI_BASE_URL", uri)
+            .env("SUNMI_CONFIG", dir.join("no-config.toml"))
+            .args(&args)
+            .assert()
+    })
+    .await
+    .unwrap()
+}
+
+async fn bodies(server: &MockServer, p: &str) -> Vec<Value> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == p)
+        .map(|r| serde_json::from_slice(&r.body).unwrap_or(Value::Null))
+        .collect()
+}
+
+async fn dictionaries(server: &MockServer) {
+    mock(
+        server,
+        &format!("{P}getClassifyList"),
+        ok(json!([{"cf_id": "cf-1", "cf_name": "Tools"}])),
+    )
+    .await;
+    mock(server, &format!("{P}getTerminalList"), ok(json!([{"mm_id": "m", "name": "T2", "screen_type": 1, "support_landscape_portrait": 0}]))).await;
+    mock(
+        server,
+        &format!("{P}getLanguageList"),
+        ok(json!([{"lan_id": "LAN-EN", "code": "en_US", "zn": "", "en": "English"}])),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn publish_creates_missing_app() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    write_project(dir.path());
+    dictionaries(&server).await;
+    mock(
+        &server,
+        &format!("{P}getAppDetail"),
+        ResponseTemplate::new(200)
+            .set_body_json(json!({"code": 14000, "msg": "not found", "data": null})),
+    )
+    .await;
+    mock(
+        &server,
+        "/v2/midplat/filecore/file/uploadImage",
+        ok(json!({"uuid": "img"})),
+    )
+    .await;
+    mock(&server, "/v2/midplat/filecore/file/uploadApk", ok(json!({"uuid": "apk-1", "package_name": "com.example.app", "version_code": 5, "version_name": "1.0"}))).await;
+    mock(&server, &format!("{P}createApp"), ok(json!(""))).await;
+
+    sunmi(&server, dir.path(), &["--json", "appstore", "publish"])
+        .await
+        .success()
+        .stdout(predicate::str::contains("\"action\": \"create\""));
+
+    let create = &bodies(&server, &format!("{P}createApp")).await[0];
+    assert_eq!(create["cf_id"], "cf-1");
+    assert_eq!(create["terminals"], json!(["T2"]));
+    assert_eq!(create["area"], json!([1, 3]));
+    assert_eq!(create["apk_uuid"], "apk-1");
+    assert_eq!(create["icon_url_uuid"], "img");
+    assert_eq!(
+        create["language"],
+        json!([{"lan_id": "LAN-EN", "name": "Example"}])
+    );
+    assert_eq!(create["deployment_type"], 1);
+    assert_eq!(create["pond_type"], 0);
+}
+
+#[tokio::test]
+async fn publish_upgrades_existing_app_and_waits() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    write_project(dir.path());
+    mock(
+        &server,
+        &format!("{P}getAppDetail"),
+        ok(json!({"package_name": "com.example.app"})),
+    )
+    .await;
+    mock(
+        &server,
+        &format!("{P}getAppNewestVersionInfo"),
+        ok(json!({"package_name": "com.example.app", "version_info": [{"version_code": 4}]})),
+    )
+    .await;
+    mock(&server, "/v2/midplat/filecore/file/uploadApk", ok(json!({"uuid": "apk-2", "package_name": "com.example.app", "version_code": 5, "version_name": "1.1"}))).await;
+    mock(&server, &format!("{P}upgradeAppVersion"), ok(json!(""))).await;
+    mock(&server, &format!("{P}getAuditResult"), ok(json!([{"package_name": "com.example.app", "ResultList": [{"audit_state": 2, "audit_type": 2, "audit_result": "icon blurry"}]}]))).await;
+
+    // Rejection is confirmed after three observations; exit code 2.
+    sunmi(
+        &server,
+        dir.path(),
+        &[
+            "--json",
+            "appstore",
+            "publish",
+            "--pond",
+            "private",
+            "--wait",
+            "--wait-interval",
+            "1s",
+            "--remarks",
+            "Please review this build",
+        ],
+    )
+    .await
+    .code(2)
+    .stderr(predicate::str::contains("icon blurry"))
+    .stdout(predicate::str::contains("\"audit\": \"rejected\""))
+    .stdout(predicate::str::contains("\"version_code\": 5"));
+
+    let up = &bodies(&server, &format!("{P}upgradeAppVersion")).await[0];
+    assert_eq!(
+        *up,
+        json!({"package_name": "com.example.app", "remarks": "Please review this build", "update_content": "Bug fixes", "update_flag": 1, "apk_uuid": "apk-2", "pond_type": 1})
+    );
+}
+
+#[tokio::test]
+async fn publish_refuses_lower_version_code() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    write_project(dir.path());
+    mock(
+        &server,
+        &format!("{P}getAppDetail"),
+        ok(json!({"package_name": "com.example.app"})),
+    )
+    .await;
+    mock(
+        &server,
+        &format!("{P}getAppNewestVersionInfo"),
+        ok(json!({"version_info": [{"version_code": 9}]})),
+    )
+    .await;
+    mock(
+        &server,
+        "/v2/midplat/filecore/file/uploadApk",
+        ok(json!({"uuid": "apk", "package_name": "com.example.app", "version_code": 5})),
+    )
+    .await;
+
+    sunmi(&server, dir.path(), &["appstore", "publish"])
+        .await
+        .failure()
+        .stderr(predicate::str::contains("must be higher"));
+    assert!(bodies(&server, &format!("{P}upgradeAppVersion"))
+        .await
+        .is_empty());
+}
+
+#[tokio::test]
+async fn audit_wait_approved_requires_version_live() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    mock(&server, &format!("{P}getAuditResult"), ok(json!([{"package_name": "a.b", "ResultList": [{"audit_state": 1, "audit_type": 2, "audit_result": ""}]}]))).await;
+    mock(
+        &server,
+        &format!("{P}getAppNewestVersionInfo"),
+        ok(json!({"version_info": [{"version_code": 7}]})),
+    )
+    .await;
+
+    sunmi(
+        &server,
+        dir.path(),
+        &[
+            "appstore",
+            "audit",
+            "wait",
+            "a.b",
+            "--version-code",
+            "7",
+            "--interval",
+            "1s",
+        ],
+    )
+    .await
+    .success();
+    sunmi(
+        &server,
+        dir.path(),
+        &[
+            "appstore",
+            "audit",
+            "wait",
+            "a.b",
+            "--version-code",
+            "8",
+            "--interval",
+            "1s",
+            "--timeout",
+            "2s",
+        ],
+    )
+    .await
+    .code(3);
+}
+
+#[tokio::test]
+async fn dry_run_uploads_nothing() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    write_project(dir.path());
+    mock(
+        &server,
+        &format!("{P}getAppDetail"),
+        ok(json!({"package_name": "com.example.app"})),
+    )
+    .await;
+    mock(
+        &server,
+        &format!("{P}getAppNewestVersionInfo"),
+        ok(json!({"version_info": [{"version_code": 4}]})),
+    )
+    .await;
+
+    sunmi(&server, dir.path(), &["appstore", "publish", "--dry-run"])
+        .await
+        .success()
+        .stdout(predicate::str::contains("<upload:"));
+    let paths: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.url.path().to_string())
+        .collect();
+    assert!(
+        paths
+            .iter()
+            .all(|p| !p.contains("upload") && !p.contains("upgradeAppVersion")),
+        "{paths:?}"
+    );
+}
+
+#[tokio::test]
+async fn validate_reports_all_problems() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("sunmi.toml"), "package_name = \"nodots\"\n[listing]\nintroduction = \"short\"\n[release]\nremarks = \"tiny\"\n").unwrap();
+    sunmi(&server, dir.path(), &["appstore", "validate"])
+        .await
+        .failure()
+        .stderr(predicate::str::contains("package_name"))
+        .stderr(predicate::str::contains("listing.introduction must be"))
+        .stderr(predicate::str::contains("remarks must be"))
+        .stderr(predicate::str::contains("listing.icon is required"));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn missing_credentials_are_explained() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir2 = dir.path().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        Command::cargo_bin("sunmi")
+            .unwrap()
+            .env_remove("SUNMI_APP_ID")
+            .env_remove("SUNMI_APP_KEY")
+            .env_remove("SUNMI_PROFILE")
+            .env("XDG_CONFIG_HOME", dir2.join("xdg"))
+            .env("SUNMI_CONFIG", dir2.join("none.toml"))
+            .args(["appstore", "dict", "terminals"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("SUNMI_APP_ID"));
+    })
+    .await
+    .unwrap();
+}

@@ -1,0 +1,236 @@
+name: Release
+
+# Bump the version, tag, build binaries for all platforms, publish them to the
+# Serverless Registry as a generic package and create a GitHub release.
+#
+# Registry settings (repository/organization):
+#   vars.REGISTRY_URL       base URL of the registry, e.g. https://packages.example.com
+#   secrets.REGISTRY_TOKEN  publish token; when empty, GitHub OIDC (`--oidc`) is used
+#   vars.REGISTRY_PACKAGE   optional, default `tools/sunmi-cli`
+#   vars.REGISTRY_OIDC_PROJECT  optional, project for OIDC tokens
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        options: [patch, minor, major, prerelease, explicit]
+        default: patch
+      version:
+        description: Explicit version (only with bump = explicit), e.g. 1.2.0 or 1.3.0-rc.1
+        required: false
+      preid:
+        description: Prerelease identifier (with bump = prerelease)
+        default: rc
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Bump version and tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      tag: ${{ steps.bump.outputs.tag }}
+      prerelease: ${{ steps.bump.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Bump version
+        id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+          PREID: ${{ inputs.preid }}
+        run: |
+          if [[ "$BUMP" == "explicit" ]]; then
+            [[ -n "$VERSION" ]] || { echo "::error::version input is required with bump = explicit"; exit 1; }
+            BUMP="$VERSION"
+          fi
+          version="$(scripts/bump-version.sh "$BUMP" "$PREID")"
+          tag="v${version}"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "::error::tag ${tag} already exists"; exit 1
+          fi
+          prerelease=false
+          [[ "$version" == *-* ]] && prerelease=true
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "prerelease=${prerelease}"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Releasing ${tag}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Update Cargo.lock
+        run: cargo update --workspace
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Commit, tag and push
+        env:
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock CHANGELOG.md
+          git commit -m "chore(release): ${TAG}"
+          git tag -a "${TAG}" -m "${TAG}"
+          git push --atomic origin "HEAD:${GITHUB_REF_NAME}" "refs/tags/${TAG}"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, tool: cargo }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-latest, tool: cross }
+          - { target: x86_64-apple-darwin, os: macos-latest, tool: cargo }
+          - { target: aarch64-apple-darwin, os: macos-latest, tool: cargo }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, tool: cargo }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Install musl tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Install cross
+        if: matrix.tool == 'cross'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+      - name: Build
+        shell: bash
+        run: ${{ matrix.tool }} build --release --locked --target ${{ matrix.target }} -p sunmi-cli
+      - name: Package
+        shell: bash
+        run: scripts/package.sh "${{ needs.prepare.outputs.version }}" "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish-registry:
+    name: Publish to Serverless Registry
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PACKAGE: ${{ vars.REGISTRY_PACKAGE || 'tools/sunmi-cli' }}
+      REGISTRY_URL: ${{ vars.REGISTRY_URL }}
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      OIDC_PROJECT: ${{ vars.REGISTRY_OIDC_PROJECT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Check registry configuration
+        run: |
+          [[ -n "$REGISTRY_URL" ]] || { echo "::error::set the REGISTRY_URL repository variable"; exit 1; }
+      - uses: kduma-OSS/serverless-registry-action/setup@v1
+      - name: Build publish spec
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          version = os.environ["VERSION"]
+          labels = {
+              "x86_64-unknown-linux-musl": ("linux", "x86_64"),
+              "aarch64-unknown-linux-musl": ("linux", "arm64"),
+              "x86_64-apple-darwin": ("macos", "x86_64"),
+              "aarch64-apple-darwin": ("macos", "arm64"),
+              "x86_64-pc-windows-msvc": ("windows", "x86_64"),
+          }
+          spec = []
+          for f in sorted(pathlib.Path("dist").iterdir()):
+              m = re.fullmatch(rf"sunmi-v{re.escape(version)}-(.+?)\.(tar\.gz|zip)", f.name)
+              if not m:
+                  continue
+              target, fmt = m.groups()
+              os_, arch = labels[target]
+              spec.append({"path": str(f), "labels": {"os": os_, "arch": arch, "target": target, "format": fmt}})
+          assert len(spec) == len(labels), f"expected {len(labels)} archives, found {len(spec)}"
+          pathlib.Path("spec.json").write_text(json.dumps(spec, indent=2))
+          print(json.dumps(spec, indent=2))
+          PY
+      - name: Publish generic package
+        run: |
+          auth=()
+          if [[ -z "$REGISTRY_TOKEN" ]]; then
+            auth=(--oidc)
+            [[ -n "$OIDC_PROJECT" ]] && auth+=(--oidc-project "$OIDC_PROJECT")
+          fi
+          sreg generic publish "$PACKAGE" "$VERSION" \
+            --spec spec.json \
+            --meta "git_sha=${GITHUB_SHA}" \
+            --meta "tag=v${VERSION}" \
+            --meta "repository=${GITHUB_REPOSITORY}" \
+            --skip-existing \
+            ${auth[@]+"${auth[@]}"}
+          echo "Published \`${PACKAGE}\` ${VERSION} to the registry." >> "$GITHUB_STEP_SUMMARY"
+
+  github-release:
+    name: GitHub release
+    needs: [prepare, build, publish-registry]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Release notes
+        run: |
+          notes="$(scripts/release-notes.sh "$VERSION")"
+          [[ -n "$notes" ]] || notes="Release ${TAG}"
+          printf '%s\n' "$notes" > notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
+          body_path: notes.md
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          files: dist/*
+      - name: Move major version tag
+        if: needs.prepare.outputs.prerelease != 'true'
+        run: |
+          major="v${VERSION%%.*}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa "$major" -m "$major → ${TAG}" "${TAG}^{commit}"
+          git push -f origin "refs/tags/${major}"

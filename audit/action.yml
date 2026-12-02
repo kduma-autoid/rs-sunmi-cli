@@ -1,0 +1,139 @@
+name: Sunmi App Store audit
+description: >-
+  Show the audit status of Sunmi App Store apps or wait until an audit finishes
+  (the step fails when the audit is rejected or times out).
+author: kduma-autoid
+branding:
+  icon: check-circle
+  color: orange
+
+inputs:
+  packages:
+    description: "Package names, comma or newline separated (one package with `wait`)."
+    required: true
+  wait:
+    description: "Wait for the audit result."
+    required: false
+    default: "false"
+  type:
+    description: "Audit type to wait for: new-app, upgrade, detail or any."
+    required: false
+    default: upgrade
+  version-code:
+    description: "With `wait` and type upgrade: require this version code to be live."
+    required: false
+    default: ""
+  timeout:
+    description: "Maximum time to wait."
+    required: false
+    default: 2h
+  interval:
+    description: "Polling interval."
+    required: false
+    default: 60s
+  app-id:
+    description: "Sunmi OpenAPI App ID (default: SUNMI_APP_ID from the environment, e.g. set by the setup action)."
+    required: false
+    default: ""
+  app-key:
+    description: "Sunmi OpenAPI App Key (default: SUNMI_APP_KEY from the environment)."
+    required: false
+    default: ""
+  pond:
+    description: "App store pool: `public` or `private` (default: manifest / environment / public)."
+    required: false
+    default: ""
+  version:
+    description: "CLI version to install when `sunmi` is not already on PATH."
+    required: false
+    default: latest
+  registry:
+    description: "Serverless Registry base URL to install the CLI from (default: GitHub releases)."
+    required: false
+    default: ""
+  registry-token:
+    description: "Registry read token."
+    required: false
+    default: ""
+  registry-oidc:
+    description: "Authenticate to the registry with GitHub OIDC."
+    required: false
+    default: "false"
+  package:
+    description: "Registry package name."
+    required: false
+    default: tools/sunmi-cli
+  github-token:
+    description: "Token used to download GitHub releases."
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  status:
+    description: "With `wait`: approved, rejected or timeout."
+    value: ${{ steps.audit.outputs.status }}
+  result:
+    description: "JSON result of the CLI."
+    value: ${{ steps.audit.outputs.result }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check for an installed sunmi
+      id: check
+      shell: bash
+      run: |
+        if command -v sunmi >/dev/null 2>&1; then echo "installed=true" >> "$GITHUB_OUTPUT"; else echo "installed=false" >> "$GITHUB_OUTPUT"; fi
+    - name: Install sreg
+      if: steps.check.outputs.installed != 'true' && inputs.registry != ''
+      uses: kduma-OSS/serverless-registry-action/setup@v1
+    - name: Install sunmi
+      if: steps.check.outputs.installed != 'true'
+      shell: bash
+      env:
+        SUNMI_ACTION_PATH: ${{ github.action_path }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_REGISTRY: ${{ inputs.registry }}
+        INPUT_REGISTRY_TOKEN: ${{ inputs.registry-token }}
+        INPUT_OIDC: ${{ inputs.registry-oidc }}
+        INPUT_PACKAGE: ${{ inputs.package }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: bash "$SUNMI_ACTION_PATH/../scripts/action-install.sh"
+    - name: Audit
+      id: audit
+      shell: bash
+      env:
+        SUNMI_ACTION_PATH: ${{ github.action_path }}
+        SUNMI_APP_ID_INPUT: ${{ inputs.app-id }}
+        SUNMI_APP_KEY_INPUT: ${{ inputs.app-key }}
+        INPUT_PACKAGES: ${{ inputs.packages }}
+        INPUT_WAIT: ${{ inputs.wait }}
+        INPUT_TYPE: ${{ inputs.type }}
+        INPUT_VERSION_CODE: ${{ inputs.version-code }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_INTERVAL: ${{ inputs.interval }}
+        INPUT_POND: ${{ inputs.pond }}
+      run: |
+        # shellcheck disable=SC1091
+        source "$SUNMI_ACTION_PATH/../scripts/action-common.sh"
+        pkgs=()
+        while IFS= read -r p; do pkgs+=("$p"); done < <(split_list "$INPUT_PACKAGES")
+        pond=()
+        [[ -n "$INPUT_POND" ]] && pond=(--pond "$INPUT_POND")
+        out="$RUNNER_TEMP/sunmi-audit.json"
+        if [[ "$INPUT_WAIT" == "true" ]]; then
+          [[ ${#pkgs[@]} -eq 1 ]] || { echo "::error::wait needs exactly one package"; exit 1; }
+          args=(--json appstore audit wait "${pkgs[0]}" --type "$INPUT_TYPE" --timeout "$INPUT_TIMEOUT" --interval "$INPUT_INTERVAL" "${pond[@]}")
+          [[ -n "$INPUT_VERSION_CODE" ]] && args+=(--version-code "$INPUT_VERSION_CODE")
+          set +e
+          sunmi "${args[@]}" > "$out"
+          code=$?
+          set -e
+          cat "$out"
+          set_output status "$(jq -r '.audit // empty' "$out" 2>/dev/null || true)"
+          set_output result "$(jq -c . "$out" 2>/dev/null || true)"
+          exit "$code"
+        fi
+        sunmi appstore audit status "${pkgs[@]}" "${pond[@]}"
+        sunmi --json appstore audit status "${pkgs[@]}" "${pond[@]}" > "$out"
+        set_output result "$(jq -c . "$out")"

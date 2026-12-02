@@ -1,0 +1,47 @@
+# Sunmi App Store manifest — used by `sunmi appstore publish`, `sync-listing`, `app create`.
+# Relative paths are resolved against the directory of this file.
+# Reference lists: `sunmi appstore dict categories|terminals|languages`.
+
+package_name = "com.example.app"
+pond = "public"                 # public | private
+category = "Tools"              # category name or cf_id
+terminals = ["T2", "V2"]        # terminal model names
+area = ["mainland", "hk_mo_tw", "overseas"]   # or codes 1, 2, 3
+visibility = "all"              # all | own_channel
+# notify_url = "https://example.com/sunmi/audit-callback"   # max 100 chars
+
+[listing]
+name = "Example App"
+introduction = "Example application used to demonstrate the sunmi CLI manifest."   # 10–1000 chars
+# introduction_file = "store/introduction.txt"
+icon = "store/icon.png"
+screenshots_vertical = ["store/v1.png", "store/v2.png", "store/v3.png"]   # max 5
+screenshots_horizontal = []                                              # max 5
+
+# Keys are language codes from `dict languages` (e.g. en_US, zh_CN) or lan_id values.
+[listing.translations.en_US]
+name = "Example App"
+introduction = "Example application used to demonstrate the sunmi CLI manifest."
+
+[listing.translations.zh_CN]
+name = "示例应用"
+introduction = "用于演示 sunmi CLI 清单文件的示例应用程序。"
+
+[release]
+apk = "app/build/outputs/apk/release/app-release.apk"   # overridable with --apk
+remarks = "Automated release from CI, please review."   # 10–200 chars, for the reviewer
+update_content_file = "CHANGELOG-latest.md"             # 3–2500 chars ("what's new")
+# update_content = "Bug fixes and improvements."
+deployment = "full"                                     # full | gray
+# key_uuid = "..."                                      # channel private key (signing tool only)
+
+# Only used with deployment = "gray".
+# [release.gray]
+# msn_list = ["MSN1", "MSN2"]
+# msn_file = "gray-devices.txt"     # one MSN per line
+# percent = 5                       # enables percentage mode (gray_version = 2)
+# entity_ids = []
+# start_time = "2026-12-10T08:00:00+01:00"
+# time_zone = "Europe/Warsaw"
+# locations = []
+# release_mode = "sn-percentage"    # sn-percentage | sn-only

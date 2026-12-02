@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = ["crates/sunmi-openapi", "crates/sunmi-appstore", "crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+license = "MIT"
+repository = "https://github.com/kduma-autoid/rs-sunmi-cli"
+authors = ["Krystian Duma"]
+
+[workspace.dependencies]
+sunmi-openapi = { path = "crates/sunmi-openapi", version = "0.1.0" }
+sunmi-appstore = { path = "crates/sunmi-appstore", version = "0.1.0" }
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
+dirs = "5"
+futures-util = "0.3"
+hex = "0.4"
+hmac = "0.12"
+humantime = "2"
+indicatif = "0.17"
+md-5 = "0.10"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_repr = "0.1"
+sha2 = "0.10"
+thiserror = "2"
+time = { version = "0.3", features = ["parsing", "formatting"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+wiremock = "0.6"
+assert_cmd = "2"
+predicates = "3"
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
