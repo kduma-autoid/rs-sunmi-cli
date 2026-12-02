@@ -255,8 +255,6 @@ pub struct UpgradeArgs {
     pub release: ReleaseOverrides,
     #[command(flatten)]
     pub pond: PondOpt,
-    #[command(flatten)]
-    pub wait: WaitArgs,
     #[arg(long)]
     pub dry_run: bool,
 }
@@ -334,19 +332,6 @@ pub struct WaitTiming {
     pub interval: Duration,
     /// Give up after this long (exit code 3).
     #[arg(long, default_value = "2h", value_parser = humantime::parse_duration)]
-    pub timeout: Duration,
-}
-
-#[derive(Debug, Args, Clone)]
-pub struct WaitArgs {
-    /// Wait for the audit result after submitting.
-    #[arg(long)]
-    pub wait: bool,
-    /// Polling interval for --wait.
-    #[arg(long = "wait-interval", default_value = "60s", value_parser = humantime::parse_duration)]
-    pub interval: Duration,
-    /// Timeout for --wait (exit code 3).
-    #[arg(long = "wait-timeout", default_value = "2h", value_parser = humantime::parse_duration)]
     pub timeout: Duration,
 }
 
@@ -430,8 +415,6 @@ pub struct PublishArgs {
     pub release: ReleaseOverrides,
     #[command(flatten)]
     pub pond: PondOpt,
-    #[command(flatten)]
-    pub wait: WaitArgs,
     /// Validate, check whether the app exists and print the plan; upload and submit nothing.
     #[arg(long)]
     pub dry_run: bool,

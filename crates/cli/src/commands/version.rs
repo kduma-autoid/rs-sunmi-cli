@@ -4,12 +4,12 @@ use sunmi_appstore::models::{
     Deployment, NewestVersionRequest, UpdateVersionDetailRequest, UpgradeAppVersionRequest,
 };
 
-use crate::cli::{AuditTypeArg, DeployArgs, GrayStatusArg, UpgradeArgs, VersionCommand};
+use crate::cli::{DeployArgs, GrayStatusArg, UpgradeArgs, VersionCommand};
 use crate::context::Ctx;
 use crate::manifest::{merge_gray, validate_release, Manifest, Problems, ReleasePlan};
 use crate::output;
 
-use super::{audit, confirm};
+use super::confirm;
 
 pub async fn run(ctx: &Ctx, cmd: VersionCommand) -> Result<()> {
     match cmd {
@@ -155,29 +155,13 @@ async fn upgrade(ctx: &Ctx, a: UpgradeArgs) -> Result<()> {
         "action": "upgrade", "status": "submitted", "package_name": package_name,
         "apk_uuid": apk_uuid, "version_code": version_code,
     });
-    if !a.wait.wait {
-        if ctx.json {
-            return output::json(&summary);
-        }
-        output::info(format!(
-            "Submitted version upgrade of {package_name} for review."
-        ));
-        return Ok(());
+    if ctx.json {
+        return output::json(&summary);
     }
     output::info(format!(
-        "Submitted version upgrade of {package_name}; waiting for the audit…"
+        "Submitted version upgrade of {package_name} for review."
     ));
-    let outcome = audit::wait_for(
-        &store,
-        &package_name,
-        pond,
-        AuditTypeArg::Upgrade,
-        version_code,
-        a.wait.interval,
-        a.wait.timeout,
-    )
-    .await?;
-    audit::report(ctx, &package_name, &outcome, Some(summary))
+    Ok(())
 }
 
 async fn deploy(ctx: &Ctx, a: DeployArgs) -> Result<()> {

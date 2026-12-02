@@ -60,7 +60,7 @@ pub async fn run(ctx: &Ctx, cmd: AuditCommand) -> Result<()> {
                 wait.timeout,
             )
             .await?;
-            report(ctx, &package_name, &outcome, None)
+            report(ctx, &package_name, &outcome)
         }
     }
 }
@@ -84,16 +84,9 @@ impl Outcome {
 }
 
 /// Print the outcome and turn rejection/timeout into exit codes 2/3.
-///
-/// With `--json`, `summary` (if any) is printed together with the outcome as one object.
-pub fn report(
-    ctx: &Ctx,
-    package_name: &str,
-    outcome: &Outcome,
-    summary: Option<serde_json::Value>,
-) -> Result<()> {
+pub fn report(ctx: &Ctx, package_name: &str, outcome: &Outcome) -> Result<()> {
     if ctx.json {
-        let mut v = summary.unwrap_or_else(|| serde_json::json!({ "package_name": package_name }));
+        let mut v = serde_json::json!({ "package_name": package_name });
         v["audit"] = serde_json::json!(outcome.as_str());
         if let Outcome::Rejected { comment } = outcome {
             v["audit_comment"] = serde_json::json!(comment);

@@ -5,7 +5,7 @@ use serde_json::json;
 use sunmi_appstore::models::{NewestVersionRequest, UpgradeAppVersionRequest};
 use sunmi_appstore::AppPresence;
 
-use crate::cli::{AuditTypeArg, PublishArgs};
+use crate::cli::PublishArgs;
 use crate::context::Ctx;
 use crate::manifest::{
     validate_listing, validate_package, validate_release, ListingFor, Manifest, Problems,
@@ -13,7 +13,7 @@ use crate::manifest::{
 };
 use crate::output;
 
-use super::{app, audit};
+use super::app;
 
 /// `publish`: create the app when it does not exist yet, otherwise upgrade it.
 pub async fn run(ctx: &Ctx, a: PublishArgs) -> Result<()> {
@@ -49,7 +49,7 @@ pub async fn run(ctx: &Ctx, a: PublishArgs) -> Result<()> {
     }
     p.into_result()?;
 
-    let (kind, version_code, summary) = if exists {
+    let summary = if exists {
         let current = store
             .newest_version(&NewestVersionRequest {
                 package_name: m.package_name.clone(),
@@ -118,27 +118,14 @@ pub async fn run(ctx: &Ctx, a: PublishArgs) -> Result<()> {
             "Submitted {} {} ({}) for review.",
             m.package_name, up.version_name, up.version_code
         ));
-        (AuditTypeArg::Upgrade, Some(up.version_code), summary)
+        summary
     } else {
         match app::create(&store, &m, &plan, pond, a.dry_run).await? {
             (_, None) => return Ok(()),
-            (_, Some(summary)) => (AuditTypeArg::NewApp, None, summary),
+            (_, Some(summary)) => summary,
         }
     };
 
-    if a.wait.wait {
-        let outcome = audit::wait_for(
-            &store,
-            &m.package_name,
-            pond,
-            kind,
-            version_code,
-            a.wait.interval,
-            a.wait.timeout,
-        )
-        .await?;
-        return audit::report(ctx, &m.package_name, &outcome, Some(summary));
-    }
     if ctx.json {
         output::json(&summary)?;
     }

@@ -141,7 +141,7 @@ async fn publish_creates_missing_app() {
 }
 
 #[tokio::test]
-async fn publish_upgrades_existing_app_and_waits() {
+async fn publish_upgrades_existing_app() {
     let server = MockServer::start().await;
     let dir = tempfile::tempdir().unwrap();
     write_project(dir.path());
@@ -159,9 +159,7 @@ async fn publish_upgrades_existing_app_and_waits() {
     .await;
     mock(&server, "/v2/midplat/filecore/file/uploadApk", ok(json!({"uuid": "apk-2", "package_name": "com.example.app", "version_code": 5, "version_name": "1.1"}))).await;
     mock(&server, &format!("{P}upgradeAppVersion"), ok(json!(""))).await;
-    mock(&server, &format!("{P}getAuditResult"), ok(json!([{"package_name": "com.example.app", "ResultList": [{"audit_state": 2, "audit_type": 2, "audit_result": "icon blurry"}]}]))).await;
 
-    // Rejection is confirmed after three observations; exit code 2.
     sunmi(
         &server,
         dir.path(),
@@ -171,24 +169,50 @@ async fn publish_upgrades_existing_app_and_waits() {
             "publish",
             "--pond",
             "private",
-            "--wait",
-            "--wait-interval",
-            "1s",
             "--remarks",
             "Please review this build",
         ],
     )
     .await
-    .code(2)
-    .stderr(predicate::str::contains("icon blurry"))
-    .stdout(predicate::str::contains("\"audit\": \"rejected\""))
-    .stdout(predicate::str::contains("\"version_code\": 5"));
+    .success()
+    .stdout(predicate::str::contains("\"action\": \"upgrade\""))
+    .stdout(predicate::str::contains("\"version_code\": 5"))
+    .stdout(predicate::str::contains("\"previous_version_code\": 4"));
 
     let up = &bodies(&server, &format!("{P}upgradeAppVersion")).await[0];
     assert_eq!(
         *up,
         json!({"package_name": "com.example.app", "remarks": "Please review this build", "update_content": "Bug fixes", "update_flag": 1, "apk_uuid": "apk-2", "pond_type": 1})
     );
+    // Publishing never polls the audit result.
+    assert!(bodies(&server, &format!("{P}getAuditResult"))
+        .await
+        .is_empty());
+}
+
+#[tokio::test]
+async fn audit_wait_reports_rejection_with_exit_code_2() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    mock(&server, &format!("{P}getAuditResult"), ok(json!([{"package_name": "a.b", "ResultList": [{"audit_state": 2, "audit_type": 2, "audit_result": "icon blurry"}]}]))).await;
+    // Rejection is confirmed after three observations.
+    sunmi(
+        &server,
+        dir.path(),
+        &[
+            "--json",
+            "appstore",
+            "audit",
+            "wait",
+            "a.b",
+            "--interval",
+            "1s",
+        ],
+    )
+    .await
+    .code(2)
+    .stderr(predicate::str::contains("icon blurry"))
+    .stdout(predicate::str::contains("\"audit\": \"rejected\""));
 }
 
 #[tokio::test]

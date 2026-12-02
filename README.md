@@ -4,8 +4,8 @@
 It publishes Android apps to the **Sunmi App Store** and manages them from your terminal or CI.
 
 - Covers the whole App Store OpenAPI. It wraps the categories, terminals and languages lists, APK and image uploads, app create/show/update/remove, version upgrade/list/deploy, and audit status/wait.
-- `publish` reads a declarative `sunmi.toml`. It creates the app if it does not exist yet, otherwise it uploads the APK as a new version. It can wait for the audit result.
-- GitHub Actions to install the tool, publish, sync the listing and wait for audits live in [kduma-autoid/sunmi-cli-action](https://github.com/kduma-autoid/sunmi-cli-action).
+- `publish` reads a declarative `sunmi.toml`. It creates the app if it does not exist yet, otherwise it uploads the APK as a new version.
+- GitHub Actions to install the tool, publish, sync the listing and check audits live in [kduma-autoid/sunmi-cli-action](https://github.com/kduma-autoid/sunmi-cli-action).
 - Ships as single static binaries for Linux, macOS and Windows.
 
 The repository also contains two reusable crates: [`sunmi-openapi`](crates/sunmi-openapi) (signed HTTP client) and [`sunmi-appstore`](crates/sunmi-appstore) (typed App Store API).
@@ -63,7 +63,8 @@ Flags and environment variables override the profile:
 sunmi appstore init --package com.example.app   # writes sunmi.toml with reference lists
 sunmi appstore validate                         # local checks, no network
 sunmi appstore publish --dry-run                # shows the plan, uploads nothing
-sunmi appstore publish --apk app-release.apk --update-content-file CHANGELOG-latest.md --wait
+sunmi appstore publish --apk app-release.apk --update-content-file CHANGELOG-latest.md
+sunmi appstore audit status com.example.app     # check the review later
 ```
 
 ## The manifest
@@ -99,16 +100,16 @@ All App Store commands are under `sunmi appstore` (alias `sunmi as`). Add `--jso
 | `app create` | uploads + createApp |
 | `app update` / `sync-listing` | uploads + updateAppDetail |
 | `app remove <PKG> [--yes]` | removeApp |
-| `version upgrade [--apk FILE \| --apk-uuid UUID] [--wait]` | uploadApk + upgradeAppVersion |
+| `version upgrade [--apk FILE \| --apk-uuid UUID]` | uploadApk + upgradeAppVersion |
 | `version list <PKG> [--history]` | getAppNewestVersionInfo |
 | `version deploy <PKG> --version-code N --full\|--gray [--gray-status pause\|resume]` | updateAppVersionDetail |
 | `audit status <PKG>...` | getAuditResult (split into batches of 100) |
-| `audit wait <PKG> [--type upgrade] [--version-code N]` | polls getAuditResult |
+| `audit wait <PKG> [--type upgrade] [--version-code N]` | polls getAuditResult (for local use; Sunmi reviews can take hours) |
 | `publish` | create-or-upgrade from the manifest |
 | `validate` | local manifest validation |
 | `init` | manifest template |
 
-Exit codes: `0` success, `1` error, `2` audit rejected, `3` timed out waiting for the audit.
+Exit codes: `0` success, `1` error; `audit wait` also returns `2` (rejected) and `3` (timed out).
 
 `publish` with an existing app also does these checks:
 
@@ -129,7 +130,6 @@ The actions live in a separate repository, versioned independently:
           app-key: ${{ secrets.SUNMI_APP_KEY }}
           apk: app/build/outputs/apk/release/app-release.apk
           update-content-file: CHANGELOG-latest.md
-          wait: true
 ```
 
 ## Development
