@@ -122,7 +122,7 @@ Exit codes: `0` success, `1` error; `audit wait` also returns `2` (rejected) and
 
 ### Dictionary cache
 
-The category, terminal and language lists change rarely. The CLI keeps them for 24 hours and stores them in `~/.cache/sunmi/<base URL>/` (`$XDG_CACHE_HOME/sunmi`, `%LOCALAPPDATA%\sunmi` on Windows, or `SUNMI_CACHE_DIR`). `dict`, `init` and the name lookups in the manifest (`category`, `terminals`, translation codes) all use it.
+The category, terminal and language lists change rarely. The CLI keeps them for 24 hours and stores them in `~/.cache/sunmi/<base URL>/<App ID>/` (`$XDG_CACHE_HOME/sunmi`, `%LOCALAPPDATA%\sunmi` on Windows, or `SUNMI_CACHE_DIR`). `dict`, `init` and the name lookups in the manifest (`category`, `terminals`, translation codes) all use it.
 
 - If a name is missing from a cached list, the CLI fetches the list again before reporting an error, so a model or category added within the last day is still found.
 - `--no-cache` (or `SUNMI_NO_CACHE=1`) skips cached lists and refreshes the cache.

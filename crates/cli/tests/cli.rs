@@ -484,7 +484,7 @@ async fn unknown_name_in_cached_list_refetches() {
 
     // A fresh cache entry from before the T2 model existed.
     let endpoint = server.uri().replace("://", "_").replace(':', "_");
-    let cached = dir.path().join(".cache").join(endpoint);
+    let cached = dir.path().join(".cache").join(endpoint).join("id");
     std::fs::create_dir_all(&cached).unwrap();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

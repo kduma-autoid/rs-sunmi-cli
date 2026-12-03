@@ -1,7 +1,7 @@
 //! Dictionary lists (categories, terminals, languages) with an on-disk cache.
 //!
 //! The lists rarely change, so they are kept for [`TTL`] in
-//! `<cache dir>/<base URL>/<name>.json`. Cache problems never fail a command: an unreadable
+//! `<cache dir>/<base URL>/<app id>/<name>.json`. Cache problems never fail a command: an unreadable
 //! or unwritable cache just means the list is fetched from the API.
 
 use std::future::Future;
@@ -49,37 +49,36 @@ pub const FILES: [&str; 4] = [
 /// Delete the cache files under `root` (and directories left empty), leaving anything
 /// else in place. Returns how many files were removed.
 pub fn clear(root: &Path) -> std::io::Result<usize> {
+    // root/<base URL>/<app id>/<file>
+    clear_dir(root, 2)
+}
+
+fn clear_dir(dir: &Path, depth: u8) -> std::io::Result<usize> {
     let mut removed = 0;
-    let Ok(entries) = std::fs::read_dir(root) else {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return Ok(0);
     };
     for entry in entries {
-        let dir = entry?.path();
-        if !dir.is_dir() {
-            continue;
-        }
-        for f in std::fs::read_dir(&dir)? {
-            let f = f?.path();
-            let name = f.file_name().unwrap_or_default().to_string_lossy();
-            let ours = FILES.contains(&name.as_ref())
-                || (name.ends_with(".tmp")
-                    && FILES.iter().any(|n| name.starts_with(&format!("{n}."))));
-            if ours && f.is_file() {
-                std::fs::remove_file(&f)?;
-                removed += 1;
+        let path = entry?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if path.is_dir() {
+            if depth > 0 {
+                removed += clear_dir(&path, depth - 1)?;
             }
+        } else if FILES.contains(&name.as_ref())
+            || (name.ends_with(".tmp") && FILES.iter().any(|n| name.starts_with(&format!("{n}."))))
+        {
+            std::fs::remove_file(&path)?;
+            removed += 1;
         }
-        let _ = std::fs::remove_dir(&dir); // only succeeds when empty
     }
-    let _ = std::fs::remove_dir(root);
+    let _ = std::fs::remove_dir(dir); // only succeeds when empty
     Ok(removed)
 }
 
-/// Cache subdirectory for one API base URL, e.g. `https_openapi.sunmi.com`.
-fn endpoint_dir(root: &Path, base_url: &str) -> PathBuf {
-    let key: String = base_url
-        .trim_end_matches('/')
-        .replace("://", "_")
+/// A string as a safe single path component.
+fn component(s: &str) -> String {
+    let c: String = s
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
@@ -89,7 +88,20 @@ fn endpoint_dir(root: &Path, base_url: &str) -> PathBuf {
             }
         })
         .collect();
-    root.join(key)
+    if c.is_empty() || c.chars().all(|c| c == '.') {
+        format!("_{c}")
+    } else {
+        c
+    }
+}
+
+/// Cache directory for one API base URL and App ID,
+/// e.g. `https_openapi.sunmi.com/<app id>`.
+fn cache_dir(root: &Path, base_url: &str, app_id: &str) -> PathBuf {
+    root.join(component(
+        &base_url.trim_end_matches('/').replace("://", "_"),
+    ))
+    .join(component(app_id))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -114,10 +126,16 @@ pub struct Dicts<'a> {
 }
 
 impl<'a> Dicts<'a> {
-    pub fn new(store: &'a AppStore, root: Option<&Path>, base_url: &str, refresh: bool) -> Self {
+    pub fn new(
+        store: &'a AppStore,
+        root: Option<&Path>,
+        base_url: &str,
+        app_id: &str,
+        refresh: bool,
+    ) -> Self {
         Self {
             store,
-            dir: root.map(|r| endpoint_dir(r, base_url)),
+            dir: root.map(|r| cache_dir(r, base_url, app_id)),
             refresh,
         }
     }
@@ -201,15 +219,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn endpoint_dir_is_a_safe_name() {
-        let d = endpoint_dir(Path::new("/c"), "http://127.0.0.1:8080/");
-        assert_eq!(d, Path::new("/c/http_127.0.0.1_8080"));
+    fn cache_dir_uses_safe_names() {
+        let d = cache_dir(Path::new("/c"), "http://127.0.0.1:8080/", "app/1");
+        assert_eq!(d, Path::new("/c/http_127.0.0.1_8080/app_1"));
+        let d = cache_dir(Path::new("/c"), "https://openapi.sunmi.com", "..");
+        assert_eq!(d, Path::new("/c/https_openapi.sunmi.com/_.."));
     }
 
     #[test]
     fn clear_keeps_foreign_files() {
         let root = tempfile::tempdir().unwrap();
-        let ours = root.path().join("https_x");
+        let ours = root.path().join("https_x").join("app");
         let foreign = root.path().join("other");
         std::fs::create_dir_all(&ours).unwrap();
         std::fs::create_dir_all(&foreign).unwrap();
@@ -219,7 +239,7 @@ mod tests {
         std::fs::write(root.path().join("keep.txt"), b"x").unwrap();
 
         assert_eq!(clear(root.path()).unwrap(), 2);
-        assert!(!ours.exists());
+        assert!(!root.path().join("https_x").exists());
         assert!(foreign.join("keep.json").exists());
         assert!(root.path().join("keep.txt").exists());
     }

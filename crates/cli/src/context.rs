@@ -50,7 +50,14 @@ impl Ctx {
             .base_url
             .as_deref()
             .unwrap_or(sunmi_openapi::DEFAULT_BASE_URL);
-        Dicts::new(store, Some(&dicts::default_dir()), base_url, self.no_cache)
+        let app_id = self.settings.app_id.as_deref().unwrap_or_default();
+        Dicts::new(
+            store,
+            Some(&dicts::default_dir()),
+            base_url,
+            app_id,
+            self.no_cache,
+        )
     }
 
     /// Pool: CLI/env flag, then manifest, then profile, then public.
