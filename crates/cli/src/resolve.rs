@@ -5,25 +5,38 @@ use std::collections::BTreeMap;
 
 use anyhow::{bail, Result};
 use sunmi_appstore::models::{Category, Language, Terminal};
-use sunmi_appstore::AppStore;
 
-pub async fn category(store: &AppStore, wanted: &str) -> Result<String> {
-    let en = store.categories(true).await?;
-    if let Some(id) = match_category(&en, wanted) {
-        return Ok(id);
+use crate::dicts::Dicts;
+
+/// Resolve a category id or name (English, then Chinese).
+///
+/// A miss on cached lists is retried once with fresh lists, so a category added in the
+/// last day is still found.
+pub async fn category(dicts: &Dicts<'_>, wanted: &str) -> Result<String> {
+    let mut fresh = false;
+    loop {
+        let en = dicts.categories(true, fresh).await?;
+        if let Some(id) = match_category(&en.value, wanted) {
+            return Ok(id);
+        }
+        let zh = dicts.categories(false, fresh).await?;
+        if let Some(id) = match_category(&zh.value, wanted) {
+            return Ok(id);
+        }
+        if !fresh && (en.from_cache || zh.from_cache) {
+            fresh = true;
+            continue;
+        }
+        let names: Vec<String> = en
+            .value
+            .iter()
+            .map(|c| format!("{} ({})", c.cf_name, c.cf_id))
+            .collect();
+        bail!(
+            "unknown category `{wanted}`; available: {}",
+            names.join(", ")
+        )
     }
-    let zh = store.categories(false).await?;
-    if let Some(id) = match_category(&zh, wanted) {
-        return Ok(id);
-    }
-    let names: Vec<String> = en
-        .iter()
-        .map(|c| format!("{} ({})", c.cf_name, c.cf_id))
-        .collect();
-    bail!(
-        "unknown category `{wanted}`; available: {}",
-        names.join(", ")
-    )
 }
 
 fn match_category(list: &[Category], wanted: &str) -> Option<String> {
@@ -36,16 +49,24 @@ fn match_category(list: &[Category], wanted: &str) -> Option<String> {
 
 /// Map translation keys (language codes or lan_ids) to lan_ids.
 pub async fn languages<'a>(
-    store: &AppStore,
+    dicts: &Dicts<'_>,
     keys: impl IntoIterator<Item = &'a String>,
 ) -> Result<BTreeMap<String, String>> {
     let keys: Vec<&String> = keys.into_iter().collect();
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let list = store.languages().await?;
+    let list = dicts.languages(false).await?;
+    let resolved = keys
+        .iter()
+        .map(|k| Ok((k.to_string(), lan_id(&list.value, k)?)))
+        .collect::<Result<_>>();
+    if resolved.is_ok() || !list.from_cache {
+        return resolved;
+    }
+    let list = dicts.languages(true).await?;
     keys.into_iter()
-        .map(|k| Ok((k.clone(), lan_id(&list, k)?)))
+        .map(|k| Ok((k.clone(), lan_id(&list.value, k)?)))
         .collect()
 }
 
@@ -78,9 +99,14 @@ pub fn lan_id(list: &[Language], key: &str) -> Result<String> {
 }
 
 /// Check terminal names against the API list and return their canonical spelling.
-pub async fn terminals(store: &AppStore, wanted: &[String]) -> Result<Vec<String>> {
-    let list = store.terminals().await?;
-    canonical_terminals(&list, wanted)
+pub async fn terminals(dicts: &Dicts<'_>, wanted: &[String]) -> Result<Vec<String>> {
+    let list = dicts.terminals(false).await?;
+    match canonical_terminals(&list.value, wanted) {
+        Err(_) if list.from_cache => {
+            canonical_terminals(&dicts.terminals(true).await?.value, wanted)
+        }
+        r => r,
+    }
 }
 
 pub fn canonical_terminals(list: &[Terminal], wanted: &[String]) -> Result<Vec<String>> {

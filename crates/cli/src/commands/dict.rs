@@ -6,9 +6,13 @@ use crate::output;
 
 pub async fn run(ctx: &Ctx, cmd: DictCommand) -> Result<()> {
     let store = ctx.store()?;
+    let dicts = ctx.dicts(&store);
     match cmd {
         DictCommand::Categories { lang } => {
-            let list = store.categories(matches!(lang, LangArg::En)).await?;
+            let list = dicts
+                .categories(matches!(lang, LangArg::En), false)
+                .await?
+                .value;
             if ctx.json {
                 return output::json(&list);
             }
@@ -21,7 +25,7 @@ pub async fn run(ctx: &Ctx, cmd: DictCommand) -> Result<()> {
             );
         }
         DictCommand::Terminals => {
-            let list = store.terminals().await?;
+            let list = dicts.terminals(false).await?.value;
             if ctx.json {
                 return output::json(&list);
             }
@@ -47,7 +51,7 @@ pub async fn run(ctx: &Ctx, cmd: DictCommand) -> Result<()> {
             output::table(&["NAME", "SCREEN", "ROTATION", "MM_ID"], &rows);
         }
         DictCommand::Languages => {
-            let list = store.languages().await?;
+            let list = dicts.languages(false).await?.value;
             if ctx.json {
                 return output::json(&list);
             }

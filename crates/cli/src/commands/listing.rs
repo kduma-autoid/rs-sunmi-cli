@@ -9,6 +9,7 @@ use sunmi_appstore::AppStore;
 
 use crate::cli::SyncListingArgs;
 use crate::context::Ctx;
+use crate::dicts::Dicts;
 use crate::manifest::{
     validate_listing, validate_package, ListingFor, Manifest, Problems, ReleasePlan,
 };
@@ -55,11 +56,11 @@ pub async fn upload_assets(store: &AppStore, m: &Manifest, dry_run: bool) -> Res
 }
 
 pub async fn localized(
-    store: &AppStore,
+    dicts: &Dicts<'_>,
     m: &Manifest,
 ) -> Result<(Vec<LocalizedName>, Vec<LocalizedIntroduction>)> {
     let l = m.listing()?;
-    let ids = resolve::languages(store, l.translations.keys()).await?;
+    let ids = resolve::languages(dicts, l.translations.keys()).await?;
     let mut names = Vec::new();
     let mut intros = Vec::new();
     for (key, t) in &l.translations {
@@ -83,6 +84,7 @@ pub async fn localized(
 /// Build a `createApp` request (uploads listing images unless `dry_run`).
 pub async fn create_request(
     store: &AppStore,
+    dicts: &Dicts<'_>,
     m: &Manifest,
     plan: &ReleasePlan,
     apk_uuid: String,
@@ -90,9 +92,9 @@ pub async fn create_request(
     dry_run: bool,
 ) -> Result<CreateAppRequest> {
     let l = m.listing()?;
-    let cf_id = resolve::category(store, m.category.as_deref().unwrap_or_default()).await?;
-    let terminals = resolve::terminals(store, &m.terminals).await?;
-    let (language, language_introduction) = localized(store, m).await?;
+    let cf_id = resolve::category(dicts, m.category.as_deref().unwrap_or_default()).await?;
+    let terminals = resolve::terminals(dicts, &m.terminals).await?;
+    let (language, language_introduction) = localized(dicts, m).await?;
     let assets = upload_assets(store, m, dry_run).await?;
     Ok(CreateAppRequest {
         app_name: l.name.clone().unwrap_or_default().trim().to_string(),
@@ -130,8 +132,9 @@ pub async fn sync(ctx: &Ctx, args: SyncListingArgs) -> Result<()> {
 
     let store = ctx.store()?;
     let pond = ctx.pond(args.pond.pond, m.pond());
-    let terminals = resolve::terminals(&store, &m.terminals).await?;
-    let (language, language_introduction) = localized(&store, &m).await?;
+    let dicts = ctx.dicts(&store);
+    let terminals = resolve::terminals(&dicts, &m.terminals).await?;
+    let (language, language_introduction) = localized(&dicts, &m).await?;
     let assets = upload_assets(&store, &m, args.dry_run).await?;
     let req = UpdateAppDetailRequest {
         package_name: m.package_name.clone(),

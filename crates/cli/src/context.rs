@@ -7,11 +7,13 @@ use sunmi_openapi::{Client, Credentials};
 
 use crate::cli::{GlobalArgs, PondArg};
 use crate::config::{self, Settings};
+use crate::dicts::{self, Dicts};
 use crate::manifest::pond_of;
 
 pub struct Ctx {
     pub settings: Settings,
     pub json: bool,
+    pub no_cache: bool,
 }
 
 impl Ctx {
@@ -19,6 +21,7 @@ impl Ctx {
         Ok(Self {
             settings: config::resolve(global)?,
             json: global.json,
+            no_cache: global.no_cache,
         })
     }
 
@@ -38,6 +41,16 @@ impl Ctx {
             b = b.base_url(url);
         }
         Ok(AppStore::new(b.build()?))
+    }
+
+    /// Cached dictionary lists for `store`.
+    pub fn dicts<'a>(&self, store: &'a AppStore) -> Dicts<'a> {
+        let base_url = self
+            .settings
+            .base_url
+            .as_deref()
+            .unwrap_or(sunmi_openapi::DEFAULT_BASE_URL);
+        Dicts::new(store, Some(&dicts::default_dir()), base_url, self.no_cache)
     }
 
     /// Pool: CLI/env flag, then manifest, then profile, then public.

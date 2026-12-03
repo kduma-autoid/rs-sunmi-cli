@@ -40,6 +40,11 @@ pub struct GlobalArgs {
     #[arg(long, global = true)]
     pub json: bool,
 
+    /// Fetch dictionaries (categories, terminals, languages) again instead of using the
+    /// cache (kept for 24 hours); the cache is refreshed.
+    #[arg(long, global = true, env = "SUNMI_NO_CACHE", value_parser = clap::builder::BoolishValueParser::new())]
+    pub no_cache: bool,
+
     /// Log requests and responses (-v) or everything (-vv) to stderr. Secrets are never logged.
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
@@ -55,6 +60,18 @@ pub enum Command {
     /// Manage the credentials config file.
     #[command(subcommand)]
     Config(ConfigCommand),
+
+    /// Manage the dictionary cache.
+    #[command(subcommand)]
+    Cache(CacheCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CacheCommand {
+    /// Print the cache directory (set it with SUNMI_CACHE_DIR).
+    Path,
+    /// Delete all cached dictionaries.
+    Clear,
 }
 
 #[derive(Debug, Subcommand)]

@@ -62,6 +62,8 @@ async fn sunmi(server: &MockServer, dir: &Path, args: &[&str]) -> assert_cmd::as
             .env_remove("SUNMI_PROFILE")
             .env_remove("SUNMI_POND")
             .env_remove("SUNMI_MANIFEST")
+            .env_remove("SUNMI_NO_CACHE")
+            .env("SUNMI_CACHE_DIR", dir.join(".cache"))
             .env("SUNMI_APP_ID", "id")
             .env("SUNMI_APP_KEY", "key")
             .env("SUNMI_BASE_URL", uri)
@@ -71,6 +73,10 @@ async fn sunmi(server: &MockServer, dir: &Path, args: &[&str]) -> assert_cmd::as
     })
     .await
     .unwrap()
+}
+
+fn requests_to(reqs: &[wiremock::Request], p: &str) -> usize {
+    reqs.iter().filter(|r| r.url.path() == p).count()
 }
 
 async fn bodies(server: &MockServer, p: &str) -> Vec<Value> {
@@ -401,4 +407,103 @@ async fn missing_credentials_are_explained() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn dictionaries_are_cached() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    mock(
+        &server,
+        &format!("{P}getTerminalList"),
+        ok(json!([{"name": "T2"}])),
+    )
+    .await;
+    let terminal_calls = || async {
+        requests_to(
+            &server.received_requests().await.unwrap(),
+            &format!("{P}getTerminalList"),
+        )
+    };
+
+    for _ in 0..2 {
+        sunmi(&server, dir.path(), &["appstore", "dict", "terminals"])
+            .await
+            .success()
+            .stdout(predicate::str::contains("T2"));
+    }
+    assert_eq!(terminal_calls().await, 1);
+
+    sunmi(
+        &server,
+        dir.path(),
+        &["--no-cache", "appstore", "dict", "terminals"],
+    )
+    .await
+    .success();
+    assert_eq!(terminal_calls().await, 2);
+
+    let cache = dir.path().join(".cache");
+    sunmi(&server, dir.path(), &["cache", "path"])
+        .await
+        .success()
+        .stdout(predicate::str::contains(cache.to_string_lossy().as_ref()));
+    sunmi(&server, dir.path(), &["cache", "clear"])
+        .await
+        .success();
+    assert!(!cache.exists());
+    sunmi(&server, dir.path(), &["appstore", "dict", "terminals"])
+        .await
+        .success();
+    assert_eq!(terminal_calls().await, 3);
+}
+
+#[tokio::test]
+async fn unknown_name_in_cached_list_refetches() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    write_project(dir.path());
+    let toml = dir.path().join("sunmi.toml");
+    let text = std::fs::read_to_string(&toml).unwrap().replace(
+        "[listing.translations.en_US]\nname = \"Example\"\n",
+        "[listing.translations.en_US]\nname = \"Example\"\nintroduction = \"A long enough introduction.\"\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    mock(
+        &server,
+        &format!("{P}getTerminalList"),
+        ok(json!([{"name": "T2"}])),
+    )
+    .await;
+    mock(
+        &server,
+        &format!("{P}getLanguageList"),
+        ok(json!([{"lan_id": "L1", "code": "en_US"}])),
+    )
+    .await;
+
+    // A fresh cache entry from before the T2 model existed.
+    let endpoint = server.uri().replace("://", "_").replace(':', "_");
+    let cached = dir.path().join(".cache").join(endpoint);
+    std::fs::create_dir_all(&cached).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    std::fs::write(
+        cached.join("terminals.json"),
+        json!({"fetched_at": now, "data": [{"name": "V2s"}]}).to_string(),
+    )
+    .unwrap();
+
+    sunmi(
+        &server,
+        dir.path(),
+        &["appstore", "sync-listing", "--dry-run"],
+    )
+    .await
+    .success()
+    .stdout(predicate::str::contains("\"T2\""));
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(requests_to(&reqs, &format!("{P}getTerminalList")), 1);
 }

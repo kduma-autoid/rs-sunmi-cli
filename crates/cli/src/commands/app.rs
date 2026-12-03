@@ -83,7 +83,7 @@ pub async fn run(ctx: &Ctx, cmd: AppCommand) -> Result<()> {
             p.into_result()?;
             let store = ctx.store()?;
             let pond = ctx.pond(pond.pond, m.pond());
-            let (_, summary) = create(&store, &m, &plan, pond, dry_run).await?;
+            let (_, summary) = create(&store, &ctx.dicts(&store), &m, &plan, pond, dry_run).await?;
             if ctx.json {
                 if let Some(s) = summary {
                     output::json(&s)?;
@@ -128,6 +128,7 @@ pub async fn run(ctx: &Ctx, cmd: AppCommand) -> Result<()> {
 /// Returns the uploaded APK info and a JSON summary (both `None` in dry-run).
 pub async fn create(
     store: &sunmi_appstore::AppStore,
+    dicts: &crate::dicts::Dicts<'_>,
     m: &Manifest,
     plan: &ReleasePlan,
     pond: sunmi_appstore::models::Pond,
@@ -154,7 +155,7 @@ pub async fn create(
         .as_ref()
         .map(|a| a.uuid.clone())
         .unwrap_or_else(|| format!("<upload:{}>", apk_path.display()));
-    let req = listing::create_request(store, m, plan, apk_uuid, pond, dry_run).await?;
+    let req = listing::create_request(store, dicts, m, plan, apk_uuid, pond, dry_run).await?;
     if dry_run {
         output::info("Dry run: would call createApp with:");
         output::json(&req)?;

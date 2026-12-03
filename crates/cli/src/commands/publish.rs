@@ -120,7 +120,7 @@ pub async fn run(ctx: &Ctx, a: PublishArgs) -> Result<()> {
         ));
         summary
     } else {
-        match app::create(&store, &m, &plan, pond, a.dry_run).await? {
+        match app::create(&store, &ctx.dicts(&store), &m, &plan, pond, a.dry_run).await? {
             (_, None) => return Ok(()),
             (_, Some(summary)) => summary,
         }

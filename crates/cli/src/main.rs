@@ -4,6 +4,7 @@ mod cli;
 mod commands;
 mod config;
 mod context;
+mod dicts;
 mod exit;
 mod manifest;
 mod output;

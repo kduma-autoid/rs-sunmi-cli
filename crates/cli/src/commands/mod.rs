@@ -1,5 +1,6 @@
 mod app;
 mod audit;
+mod cache_cmd;
 mod config_cmd;
 mod dict;
 mod init;
@@ -16,6 +17,7 @@ use crate::context::Ctx;
 pub async fn run(command: Command, global: &GlobalArgs) -> Result<()> {
     match command {
         Command::Config(c) => config_cmd::run(c, global),
+        Command::Cache(c) => cache_cmd::run(c),
         Command::Appstore(c) => {
             let ctx = Ctx::new(global)?;
             match c {
