@@ -495,6 +495,11 @@ async fn unknown_name_in_cached_list_refetches() {
         json!({"fetched_at": now, "data": [{"name": "V2s"}]}).to_string(),
     )
     .unwrap();
+    std::fs::write(
+        cached.join("languages.json"),
+        json!({"fetched_at": now, "data": [{"lan_id": "L1", "code": "en_US"}]}).to_string(),
+    )
+    .unwrap();
 
     sunmi(
         &server,
@@ -505,5 +510,9 @@ async fn unknown_name_in_cached_list_refetches() {
     .success()
     .stdout(predicate::str::contains("\"T2\""));
     let reqs = server.received_requests().await.unwrap();
+    // Languages came from the seeded cache, so the one terminal request is the retry.
+    assert_eq!(requests_to(&reqs, &format!("{P}getLanguageList")), 0);
     assert_eq!(requests_to(&reqs, &format!("{P}getTerminalList")), 1);
+    let refreshed = std::fs::read_to_string(cached.join("terminals.json")).unwrap();
+    assert!(refreshed.contains("T2"), "{refreshed}");
 }

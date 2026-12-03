@@ -38,6 +38,43 @@ pub fn default_dir() -> PathBuf {
         .join("sunmi")
 }
 
+/// Files this cache writes in each endpoint directory.
+pub const FILES: [&str; 4] = [
+    "categories-en.json",
+    "categories-zh.json",
+    "terminals.json",
+    "languages.json",
+];
+
+/// Delete the cache files under `root` (and directories left empty), leaving anything
+/// else in place. Returns how many files were removed.
+pub fn clear(root: &Path) -> std::io::Result<usize> {
+    let mut removed = 0;
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Ok(0);
+    };
+    for entry in entries {
+        let dir = entry?.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        for f in std::fs::read_dir(&dir)? {
+            let f = f?.path();
+            let name = f.file_name().unwrap_or_default().to_string_lossy();
+            let ours = FILES.contains(&name.as_ref())
+                || (name.ends_with(".tmp")
+                    && FILES.iter().any(|n| name.starts_with(&format!("{n}."))));
+            if ours && f.is_file() {
+                std::fs::remove_file(&f)?;
+                removed += 1;
+            }
+        }
+        let _ = std::fs::remove_dir(&dir); // only succeeds when empty
+    }
+    let _ = std::fs::remove_dir(root);
+    Ok(removed)
+}
+
 /// Cache subdirectory for one API base URL, e.g. `https_openapi.sunmi.com`.
 fn endpoint_dir(root: &Path, base_url: &str) -> PathBuf {
     let key: String = base_url
@@ -167,6 +204,24 @@ mod tests {
     fn endpoint_dir_is_a_safe_name() {
         let d = endpoint_dir(Path::new("/c"), "http://127.0.0.1:8080/");
         assert_eq!(d, Path::new("/c/http_127.0.0.1_8080"));
+    }
+
+    #[test]
+    fn clear_keeps_foreign_files() {
+        let root = tempfile::tempdir().unwrap();
+        let ours = root.path().join("https_x");
+        let foreign = root.path().join("other");
+        std::fs::create_dir_all(&ours).unwrap();
+        std::fs::create_dir_all(&foreign).unwrap();
+        std::fs::write(ours.join("terminals.json"), b"{}").unwrap();
+        std::fs::write(ours.join("languages.json.42.tmp"), b"{}").unwrap();
+        std::fs::write(foreign.join("keep.json"), b"{}").unwrap();
+        std::fs::write(root.path().join("keep.txt"), b"x").unwrap();
+
+        assert_eq!(clear(root.path()).unwrap(), 2);
+        assert!(!ours.exists());
+        assert!(foreign.join("keep.json").exists());
+        assert!(root.path().join("keep.txt").exists());
     }
 
     #[test]

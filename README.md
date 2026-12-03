@@ -126,7 +126,7 @@ The category, terminal and language lists change rarely. The CLI keeps them for 
 
 - If a name is missing from a cached list, the CLI fetches the list again before reporting an error, so a model or category added within the last day is still found.
 - `--no-cache` (or `SUNMI_NO_CACHE=1`) skips cached lists and refreshes the cache.
-- `sunmi cache path` prints the directory; `sunmi cache clear` deletes it.
+- `sunmi cache path` prints the directory; `sunmi cache clear` deletes the cached files (nothing else in that directory).
 - A cache that can't be read or written never fails a command; the list is fetched from the API instead.
 
 ## GitHub Actions
