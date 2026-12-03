@@ -17,8 +17,9 @@ use sunmi_appstore::AppStore;
 /// How long a cached list is used before it is fetched again.
 pub const TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Root cache directory: `SUNMI_CACHE_DIR`, `$XDG_CACHE_HOME/sunmi`, or `~/.cache/sunmi`
-/// (`%LOCALAPPDATA%\sunmi` on Windows).
+/// Root cache directory: `SUNMI_CACHE_DIR`, `$XDG_CACHE_HOME/sunmi`, or the platform
+/// cache directory: `~/Library/Caches/sunmi` on macOS, `%LOCALAPPDATA%\sunmi` on Windows,
+/// `~/.cache/sunmi` elsewhere.
 pub fn default_dir() -> PathBuf {
     if let Some(x) = std::env::var_os("SUNMI_CACHE_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(x);
@@ -26,7 +27,7 @@ pub fn default_dir() -> PathBuf {
     if let Some(x) = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
         return PathBuf::from(x).join("sunmi");
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         if let Some(d) = dirs::cache_dir() {
             return d.join("sunmi");
