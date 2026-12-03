@@ -9,7 +9,6 @@ use sunmi_appstore::models::{Area, Deployment, GrayOptions, Pond, Visibility};
 
 use crate::cli::{DeploymentArg, GrayArgs, GrayReleaseModeArg, PondArg, ReleaseOverrides};
 
-pub const DEFAULT_REMARKS: &str = "Release submitted with rs-sunmi-cli.";
 pub const MAX_SCREENSHOTS: usize = 5;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -247,7 +246,7 @@ pub fn pond_of(p: Option<PondArg>) -> Pond {
 pub struct ReleasePlan {
     pub apk: Option<PathBuf>,
     pub update_content: Option<String>,
-    pub remarks: String,
+    pub remarks: Option<String>,
     pub deployment: Deployment,
     pub gray: GrayOptions,
     pub notify_url: Option<String>,
@@ -282,8 +281,7 @@ impl ReleasePlan {
             .remarks
             .clone()
             .or(r.remarks.clone())
-            .map(|s| s.trim().to_string())
-            .unwrap_or_else(|| DEFAULT_REMARKS.to_string());
+            .map(|s| s.trim().to_string());
 
         let deployment = match (o.deployment, r.deployment) {
             (Some(DeploymentArg::Gray), _) | (None, Some(DeploymentSpec::Gray)) => Deployment::Gray,
@@ -584,7 +582,12 @@ pub fn validate_release(
             2500,
         );
     }
-    p.len_between("remarks", Some(&plan.remarks), 10, 200);
+    p.len_between(
+        "remarks (--remarks / release.remarks)",
+        plan.remarks.as_deref(),
+        10,
+        200,
+    );
 }
 
 #[cfg(test)]
@@ -650,7 +653,7 @@ mod tests {
             ..Default::default()
         };
         let plan = ReleasePlan::build(Some(&m), &o).unwrap();
-        assert_eq!(plan.remarks, "from cli remarks");
+        assert_eq!(plan.remarks.as_deref(), Some("from cli remarks"));
         assert_eq!(plan.update_content.as_deref(), Some("abc"));
         assert_eq!(plan.deployment, Deployment::Gray);
         assert_eq!(plan.gray.gray_msn_list, Some(vec!["M1".to_string()]));

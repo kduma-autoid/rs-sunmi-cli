@@ -66,7 +66,7 @@ pub async fn run(ctx: &Ctx, a: PublishArgs) -> Result<()> {
         if a.dry_run {
             let req = UpgradeAppVersionRequest {
                 package_name: m.package_name.clone(),
-                remarks: plan.remarks.clone(),
+                remarks: plan.remarks.clone().unwrap_or_default(),
                 update_content: plan.update_content.clone().unwrap_or_default(),
                 update_flag: plan.deployment,
                 apk_uuid: format!("<upload:{}>", apk_path.display()),
@@ -100,7 +100,7 @@ pub async fn run(ctx: &Ctx, a: PublishArgs) -> Result<()> {
         store
             .upgrade_version(&UpgradeAppVersionRequest {
                 package_name: m.package_name.clone(),
-                remarks: plan.remarks.clone(),
+                remarks: plan.remarks.clone().unwrap_or_default(),
                 update_content: plan.update_content.clone().unwrap_or_default(),
                 update_flag: plan.deployment,
                 apk_uuid: up.uuid.clone(),

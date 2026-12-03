@@ -138,7 +138,7 @@ async fn upgrade(ctx: &Ctx, a: UpgradeArgs) -> Result<()> {
     };
     let req = UpgradeAppVersionRequest {
         package_name: package_name.clone(),
-        remarks: plan.remarks.clone(),
+        remarks: plan.remarks.clone().unwrap_or_default(),
         update_content: plan.update_content.clone().unwrap_or_default(),
         update_flag: plan.deployment,
         apk_uuid: apk_uuid.clone(),

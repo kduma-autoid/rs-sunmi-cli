@@ -83,7 +83,7 @@ See [`examples/sunmi.toml`](examples/sunmi.toml) for a commented example.
 | `notify_url` | audit callback URL (≤ 100 characters) |
 | `[listing]` | `name`, `introduction` / `introduction_file`, `icon`, `screenshots_vertical`, `screenshots_horizontal` (≤ 5 each) |
 | `[listing.translations.<code>]` | `name`, `introduction`; `<code>` is a language code (`en_US`) or a `lan_id` (`dict languages`) |
-| `[release]` | `apk`, `remarks` (10–200), `update_content` / `update_content_file` (3–2500), `deployment` (`full`/`gray`), `key_uuid` |
+| `[release]` | `apk`, `remarks` (10–200, required, no default), `update_content` / `update_content_file` (3–2500), `deployment` (`full`/`gray`), `key_uuid` |
 | `[release.gray]` | `msn_list`, `msn_file`, `percent`, `entity_ids`, `start_time`, `time_zone`, `locations`, `release_mode` |
 
 The matching command-line flags (`--apk`, `--update-content`, `--remarks`, `--deployment`, `--gray-*`, …) override every release field.

@@ -108,7 +108,7 @@ pub async fn create_request(
         deployment_type: plan.deployment,
         language,
         language_introduction,
-        remarks: plan.remarks.clone(),
+        remarks: plan.remarks.clone().unwrap_or_default(),
         notify_url: plan.notify_url.clone(),
         pond_type: pond,
         gray: plan.gray.clone(),

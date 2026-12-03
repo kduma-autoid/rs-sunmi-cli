@@ -44,6 +44,7 @@ screenshots_vertical = ["store/v1.png"]
 name = "Example"
 [release]
 apk = "app.apk"
+remarks = "Build for the reviewer"
 update_content = "Bug fixes"
 "#,
     )
@@ -343,8 +344,41 @@ async fn validate_reports_all_problems() {
         .failure()
         .stderr(predicate::str::contains("package_name"))
         .stderr(predicate::str::contains("listing.introduction must be"))
-        .stderr(predicate::str::contains("remarks must be"))
+        .stderr(predicate::str::contains(
+            "remarks (--remarks / release.remarks) must be",
+        ))
         .stderr(predicate::str::contains("listing.icon is required"));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn missing_remarks_are_required() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("sunmi.toml"),
+        "package_name = \"com.example.app\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("app.apk"), b"apk").unwrap();
+    sunmi(
+        &server,
+        dir.path(),
+        &[
+            "appstore",
+            "version",
+            "upgrade",
+            "--apk",
+            "app.apk",
+            "--update-content",
+            "Bug fixes",
+        ],
+    )
+    .await
+    .failure()
+    .stderr(predicate::str::contains(
+        "remarks (--remarks / release.remarks) is required",
+    ));
     assert!(server.received_requests().await.unwrap().is_empty());
 }
 
